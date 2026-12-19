@@ -1,9 +1,9 @@
 {
-  "versionCode": 11,
-  "versionName": "0.6.2",
-  "apk": "JNMC-GEOTAG-0.6.2.apk",
-  "sha256": "958964b7359172df1a1f33824d81084fc7a78ee2580d0c6a10c3ccdf8ca03d31",
-  "size": 19874344,
+  "versionCode": 12,
+  "versionName": "0.6.3",
+  "apk": "JNMC-GEOTAG-0.6.3.apk",
+  "sha256": "e6a86a882fef0e838aac5e2edb464639bc33b9725417ad9fbdc90e14146b9d51",
+  "size": 19935368,
   "notes": "Improvements and fixes.",
   "published": "2026-12-19"
 }

@@ -1,5 +1,5 @@
 // Offline cache for the iPhone web app. Bump VERSION with every release so phones pick up the new files.
-const VERSION = 'jnmc-geotag-web-0.6.0';
+const VERSION = 'jnmc-geotag-web-0.6.1';
 const FILES = ['./', './index.html', './styles.css', './app.js', './card.js', './exif.js', './setup.js', './staff_data.js', './upload.js', './config.js', './campus_map.bin',
   './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-512.png'];
 

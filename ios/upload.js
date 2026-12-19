@@ -5,7 +5,7 @@
 import { UPLOAD } from './config.js';
 import { summary } from './setup.js';
 
-export const uploadEnabled = () => !!(UPLOAD.url && UPLOAD.code);
+export const uploadEnabled = () => !!UPLOAD.url;
 
 export function deviceId() {
   let id = localStorage.getItem('deviceId');
@@ -71,7 +71,7 @@ function description(p, profile) {
 async function askHelper(p, bytes, md5hex, profile) {
   const s = profile || {};
   const req = {
-    action: 'start', code: UPLOAD.code, captureId: p.id.toLowerCase(), name: p.name, size: bytes.length, md5: md5hex,
+    action: 'start', client: 'web', captureId: p.id.toLowerCase(), name: p.name, size: bytes.length, md5: md5hex,
     deviceId: deviceId(), model: 'iPhone (web app)', appVersion: p.record.appVersion, description: description(p, profile),
     origin: location.origin,
     userType: s.type || '', staffName: s.name || '', mobile: s.mobile || '', staffRole: s.type === 'Patient attendant' ? s.type : s.role || '',
@@ -117,7 +117,7 @@ export async function uploadPending(store, getProfile) {
           if (!reply.ok) {
             log(`${p.name}: helper said ${reply.error}`);
             p.upload = { state: 'refused', why: reply.error, at: Date.now() }; await store.put(p);
-            if (['bad_code', 'blocked', 'pending_approval'].includes(reply.error)) break; // same answer for every photo
+            if (['web_off', 'blocked', 'pending_approval'].includes(reply.error)) break; // same answer for every photo
             continue;
           }
           let file = reply.status === 'exists' ? { id: reply.fileId, md5Checksum: reply.md5, size: reply.size } : null;

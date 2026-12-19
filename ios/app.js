@@ -10,7 +10,7 @@ import { openSetup, getProfile, summary } from './setup.js';
 import { uploadPending, uploadEnabled, deviceId } from './upload.js';
 import { onCampus, CAMPUS_TITLE, CAMPUS_ADDRESS, loadMap, mapCovers, drawCard, dateTimeText, coordinatesText } from './card.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.6.1';
 const POLICY = { freshMs: 30_000, goodAccuracyM: 100, preferNewerAfterMs: 10_000, reuseMaxMs: 15 * 60_000, cameraMaxMs: 5 * 60_000 };
 const $ = (id) => document.getElementById(id);
 

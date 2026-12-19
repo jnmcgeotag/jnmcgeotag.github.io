@@ -1,13 +1,16 @@
 // JNMC GEOTAG for iPhone (home-screen web app). Same rules as the Android app:
-//  - the photo comes from the iPhone's own camera, taken just now (checked against the camera's own time);
+//  - the photo is taken in the app (live camera, frame grabbed at the tap) or with the iPhone's own camera,
+//    taken just now (checked against the camera's own time);
 //  - only a location reading observed AT OR BEFORE the photo's moment is embedded, never a later one;
 //  - an older reading (up to 15 min) only if location kept running since it (corridor before the OT);
 //  - truthful EXIF, no GPS tags at all when there is no usable fix; the unstamped original is kept.
 // Photos stay on the phone (IndexedDB) until staff share or save them. No analytics, no accounts.
 import { readExif, exifTimeToMs, exifLocal, buildExif, insertExif } from './exif.js';
+import { openSetup, getProfile, summary } from './setup.js';
+import { uploadPending, uploadEnabled, deviceId } from './upload.js';
 import { onCampus, CAMPUS_TITLE, CAMPUS_ADDRESS, loadMap, mapCovers, drawCard, dateTimeText, coordinatesText } from './card.js';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 const POLICY = { freshMs: 30_000, goodAccuracyM: 100, preferNewerAfterMs: 10_000, reuseMaxMs: 15 * 60_000, cameraMaxMs: 5 * 60_000 };
 const $ = (id) => document.getElementById(id);
 
@@ -57,7 +60,7 @@ document.addEventListener('visibilitychange', () => {
   } else {
     if (cameraOpen && hiddenAt && Date.now() - hiddenAt > POLICY.cameraMaxMs) epoch++;
     hiddenAt = null;
-    startLocation();
+    if ($('setup').hidden) startLocation();
     if (cameraOpen) setTimeout(() => { if (cameraOpen && !$('cam').files.length) cameraOpen = false; }, 1500);
   }
 });
@@ -129,7 +132,30 @@ async function tx(mode, fn) {
   });
 }
 const savePhoto = (p) => tx('readwrite', (s) => s.put(p));
-const allPhotos = async () => ((await tx('readonly', (s) => s.getAll())) || []).sort((a, b) => b.captureWall - a.captureWall);
+const removePhoto = (id) => tx('readwrite', (s) => s.delete(id));
+const storedPhotos = async () => ((await tx('readonly', (s) => s.getAll())) || []).sort((a, b) => b.captureWall - a.captureWall);
+/** Photos shown in the app (deleted ones may wait hidden until their Drive backup is done). */
+const allPhotos = async () => (await storedPhotos()).filter((p) => !p.deleted);
+const uploadStore = { all: async () => (await storedPhotos()).reverse(), put: savePhoto, remove: removePhoto };
+const backup = () => (getProfile() ? uploadPending(uploadStore, getProfile).catch(() => {}) : null); // after setup, so the hospital sees who sent it
+
+/** Delete from this app. Never touches the Drive copy; a photo not yet backed up stays hidden until it is. */
+async function deletePhotos(list) {
+  for (const p of list) {
+    if (!uploadEnabled() || p.upload?.state === 'done') await removePhoto(p.id);
+    else { p.deleted = true; await savePhoto(p); }
+  }
+  backup();
+}
+
+const AUTO_DELETE_CHOICES = [0, 15, 30, 60];
+const autoDays = () => { const d = +(localStorage.getItem('autoDeleteDays') || 0); return AUTO_DELETE_CHOICES.includes(d) ? d : 0; };
+async function applyAutoDelete() {
+  const days = autoDays(); if (!days) return;
+  const cutoff = Date.now() - days * 86_400_000;
+  const old = (await allPhotos()).filter((p) => p.captureWall < cutoff);
+  if (old.length) await deletePhotos(old);
+}
 
 async function sha256(buf) {
   const h = await crypto.subtle.digest('SHA-256', buf);
@@ -157,7 +183,21 @@ async function processPhoto(file, l, returnMs) {
   else if (exifMs == null && inWindow(file.lastModified)) { captureMs = clamp(file.lastModified); timeSource = 'file-time'; }
   else throw new Error('Only a photo taken just now with the camera can be geotagged. Please take the photo again.');
 
-  const { fix, continuous } = snapshotAt(captureMs, l, returnMs);
+  const url = URL.createObjectURL(file);
+  const img = new Image(); img.src = url; await img.decode();
+  try {
+    return await stampAndSave({
+      id, source: img, srcW: img.naturalWidth, srcH: img.naturalHeight, original: file, originalBuf: buf,
+      captureMs, timeSource, captureSource: 'web-camera', make: ex.make, model: ex.model,
+      snap: snapshotAt(captureMs, l, returnMs), l, returnMs,
+    });
+  } finally { URL.revokeObjectURL(url); }
+}
+
+/** Stamps the card, writes truthful EXIF, verifies it and saves the photo with its record. */
+async function stampAndSave(o) {
+  const { id, captureMs, l, returnMs } = o;
+  const { fix, continuous } = o.snap;
   const a = assess(fix, captureMs, continuous);
   const emb = a.embed ? fix : null;
   const place = emb ? await placeFor(emb.latitude, emb.longitude) : null;
@@ -169,19 +209,16 @@ async function processPhoto(file, l, returnMs) {
     lat: emb?.latitude ?? null, lon: emb?.longitude ?? null,
   };
 
-  const url = URL.createObjectURL(file);
-  const img = new Image(); img.src = url; await img.decode();
-  let w = img.naturalWidth, h = img.naturalHeight;
+  let w = o.srcW, h = o.srcH;
   const scale = w * h > MAX_CANVAS ? Math.sqrt(MAX_CANVAS / (w * h)) : 1;
   w = Math.round(w * scale); h = Math.round(h * scale);
   const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, w, h);
-  URL.revokeObjectURL(url);
+  ctx.drawImage(o.source, 0, 0, w, h);
   drawCard(ctx, w, h, content);
   const jpeg = new Uint8Array(await (await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.92))).arrayBuffer());
   const app1 = buildExif({
-    captureMs, captureId: id, make: ex.make, model: ex.model,
+    captureMs, captureId: id, make: o.make, model: o.model,
     fix: emb && { latitude: emb.latitude, longitude: emb.longitude, accuracy: emb.accuracy, altitude: emb.altitude, timeMs: emb.timeMs },
   });
   const out = insertExif(jpeg, app1);
@@ -198,17 +235,114 @@ async function processPhoto(file, l, returnMs) {
   const stamped = new Blob([out], { type: 'image/jpeg' });
   const record = {
     schema: 3, captureId: id, captureWallTimeMs: captureMs, zoneId: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    captureSource: 'web-camera', captureTimeSource: timeSource, windowStartWallMs: l.wall, windowEndWallMs: returnMs,
+    captureSource: o.captureSource, captureTimeSource: o.timeSource, windowStartWallMs: l.wall, windowEndWallMs: returnMs,
     observation: fix && { latitude: fix.latitude, longitude: fix.longitude, horizontalAccuracyM: fix.accuracy, provider: 'web', wallClockTimeMs: fix.timeMs, altitudeM: fix.altitude },
     listeningContinuousSinceFix: continuous, assessment: { status: a.status, fixAgeMs: a.fixAgeMs, reason: a.reason, embedInPhoto: a.embed },
     placeTitle: emb ? content.title : null, placeAddress: content.address, placeSource: place?.source || null,
-    appVersion: `web-${VERSION}`, deviceMake: ex.make || null, deviceModel: ex.model || null,
-    originalSha256: await sha256(buf), stampedSha256: await sha256(out), exifVerified,
+    appVersion: `web-${VERSION}`, deviceMake: o.make || null, deviceModel: o.model || null,
+    originalSha256: await sha256(o.originalBuf), stampedSha256: await sha256(out), exifVerified,
     stampedWidth: w, stampedHeight: h, reducedForBrowser: scale < 1,
   };
-  const photo = { id, captureWall: captureMs, name: fileName(captureMs, id), stamped, original: file, thumb, record };
+  const photo = { id, captureWall: captureMs, name: fileName(captureMs, id), stamped, original: o.original, thumb, record };
   await savePhoto(photo);
+  backup();
   return photo;
+}
+
+// ---------- live camera (in the app) ----------
+let stream = null, facing = 'environment', camStarting = false, shooting = Promise.resolve(), zoomLevels = [];
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+
+async function startCamera() {
+  if (camStarting || document.hidden || !$('setup').hidden) return;
+  if (!navigator.mediaDevices?.getUserMedia) { cameraUnavailable('This browser cannot show the camera here.'); return; }
+  camStarting = true;
+  stopCamera();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: facing }, width: { ideal: 4032 }, height: { ideal: 3024 } },
+    });
+    const v = $('live'); v.srcObject = stream; v.classList.toggle('mirror', facing === 'user');
+    await v.play().catch(() => {});
+    await new Promise((r) => (v.videoWidth ? r() : v.addEventListener('loadedmetadata', r, { once: true })));
+    $('stage').style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+    $('startCam').hidden = true; $('shoot').disabled = false;
+    setupZoom();
+    render();
+  } catch (e) {
+    stream = null;
+    cameraUnavailable(e && e.name === 'NotAllowedError'
+      ? 'Camera blocked. Tap "Tap to start the camera", or allow Camera for this app in iPhone Settings.'
+      : 'Camera could not start here. Use "iPhone camera".');
+  } finally { camStarting = false; }
+}
+
+function stopCamera() {
+  stream?.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+function cameraUnavailable(msg) {
+  $('startCam').hidden = false; $('shoot').disabled = true; $('zooms').hidden = true;
+  $('stage').style.aspectRatio = '3 / 4';
+  say(msg, true);
+  render();
+}
+
+/** 1x / 2x / 4x buttons when the browser lets the page zoom the camera (newer iOS). */
+function setupZoom() {
+  const box = $('zooms'); box.innerHTML = ''; zoomLevels = [];
+  const track = stream?.getVideoTracks()[0];
+  const cap = track?.getCapabilities?.().zoom;
+  if (!cap || !(cap.max > cap.min)) { box.hidden = true; return; }
+  zoomLevels = [1, 2, 4].map((z) => z * cap.min).filter((z) => z <= cap.max);
+  if (zoomLevels.length < 2) { box.hidden = true; return; }
+  const current = track.getSettings().zoom ?? cap.min;
+  for (const z of zoomLevels) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.textContent = `${Math.round(z / cap.min)}x`;
+    b.className = Math.abs(z - current) < 0.01 ? 'on' : '';
+    b.onclick = async () => {
+      try { await track.applyConstraints({ advanced: [{ zoom: z }] }); } catch { return; }
+      [...box.children].forEach((x) => { x.className = x === b ? 'on' : ''; });
+    };
+    box.appendChild(b);
+  }
+  box.hidden = false;
+}
+
+/** Shutter: grabs the frame and the location snapshot at the moment of the tap, then stamps in the background. */
+function shoot() {
+  const v = $('live');
+  if (!stream || !v.videoWidth) return;
+  const captureMs = Date.now();
+  const l = { wall: captureMs, epoch };
+  const snap = snapshotAt(captureMs, l, captureMs); // only readings observed at or before the tap
+  const w = v.videoWidth, h = v.videoHeight;
+  const frame = document.createElement('canvas'); frame.width = w; frame.height = h;
+  const fctx = frame.getContext('2d');
+  if (facing === 'user') { fctx.translate(w, 0); fctx.scale(-1, 1); } // same as the mirrored preview
+  fctx.drawImage(v, 0, 0, w, h);
+  const f = $('flash'); f.hidden = false; setTimeout(() => { f.hidden = true; }, 120);
+  const id = crypto.randomUUID();
+  shooting = shooting.then(async () => {
+    try {
+      const original = await new Promise((r) => frame.toBlob(r, 'image/jpeg', 0.95));
+      if (!original) throw new Error('Photo NOT saved: the phone could not encode it. Please retake.');
+      const p = await stampAndSave({
+        id, source: frame, srcW: w, srcH: h, original, originalBuf: await original.arrayBuffer(),
+        captureMs, timeSource: 'tap', captureSource: 'web-live-camera',
+        make: isIOS ? 'Apple' : null, model: isIOS ? 'iPhone' : null, snap, l, returnMs: captureMs,
+      });
+      frame.width = frame.height = 0;
+      const a = p.record.assessment;
+      say(a.embedInPhoto ? 'Saved ✓' : 'Saved — but WITHOUT location (no reading before the photo). Step near a window and retake if needed.', !a.embedInPhoto);
+      await renderGrid();
+    } catch (e) {
+      say(e.message || 'Photo NOT saved', true);
+    }
+  });
 }
 
 // ---------- UI ----------
@@ -246,10 +380,15 @@ function render() {
     if (!previewPlace) placeFor(usable.latitude, usable.longitude).then((p) => { previewPlace = p; });
   }
   const c = $('preview'), ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, '#2b3a40'); g.addColorStop(1, '#11191c');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
-  ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '600 44px -apple-system, Roboto, Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('Your photo appears here', c.width / 2, c.height * 0.36); ctx.textAlign = 'start';
+  const v = $('live');
+  // Same proportions as the camera frame, so the card sits exactly where it will be on the photo.
+  const cw = 1080, ch = stream && v.videoWidth ? Math.round((cw * v.videoHeight) / v.videoWidth) : 1440;
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!stream) {
+    const g = ctx.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, '#2b3a40'); g.addColorStop(1, '#11191c');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+  }
   drawCard(ctx, c.width, c.height, {
     title: usable ? previewPlace?.title || 'GPS Location' : 'Location not available',
     address: usable ? previewPlace?.address || null : null,
@@ -276,18 +415,48 @@ async function renderGrid() {
 
 function updateShareBar() {
   $('sharebar').hidden = !selecting;
-  $('shareSel').textContent = selected.size ? `Share ${selected.size} photo${selected.size > 1 ? 's' : ''}` : 'Select photos';
-  $('shareSel').disabled = !selected.size;
+  $('selCount').textContent = selected.size ? `${selected.size} photo${selected.size > 1 ? 's' : ''} selected` : 'Tap photos to select them';
+  for (const id of ['shareDoc', 'sharePhoto', 'deleteSel']) $(id).disabled = !selected.size;
   $('select').textContent = selecting ? 'Cancel' : 'Select';
 }
 
-async function share(photos) {
-  const files = photos.map((p) => new File([p.stamped], p.name, { type: 'image/jpeg', lastModified: p.captureWall }));
+/**
+ * Photo: shared as images (WhatsApp sends them as photos, Save Image puts them in Photos).
+ * Full quality: shared as plain files, so WhatsApp sends a document and does not compress it.
+ * The bytes are the same stamped JPEG either way (same name, same EXIF).
+ */
+async function share(photos, asDocument) {
+  const type = asDocument ? 'application/octet-stream' : 'image/jpeg';
+  const files = photos.map((p) => new File([p.stamped], p.name, { type, lastModified: p.captureWall }));
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') say('Could not open sharing: ' + e.message, true); }
   } else {
     for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
   }
+}
+
+async function confirmDelete(list) {
+  const one = list.length === 1;
+  const ok = confirm(`Delete ${one ? 'this photo' : `${list.length} photos`}?\n\n${one ? 'It is' : 'They are'} removed from this app. Photos you have already shared on WhatsApp or saved to Photos/Files are not affected.`);
+  if (!ok) return false;
+  await deletePhotos(list);
+  say(one ? 'Photo deleted' : `${list.length} photos deleted`);
+  return true;
+}
+
+function openInfo() {
+  $('info').hidden = false;
+  $('infoVersion').textContent = `JNMC GEOTAG ${VERSION} (iPhone)`;
+  const p = getProfile();
+  $('infoUser').textContent = p ? `Phone user: ${summary(p)}` : 'Phone user: not set';
+  const box = $('autoDel'); box.innerHTML = '';
+  for (const d of AUTO_DELETE_CHOICES) {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'chip-opt' + (autoDays() === d ? ' on' : ''); b.textContent = d ? `${d} days` : 'Never';
+    b.onclick = async () => { localStorage.setItem('autoDeleteDays', String(d)); openInfo(); await applyAutoDelete(); renderGrid(); };
+    box.appendChild(b);
+  }
+  $('autoDelNote').textContent = autoDays() ? `Photos taken more than ${autoDays()} days ago are removed from this app when it opens.` : 'Photos stay in this app until you delete them.';
 }
 
 const STATUS_TEXT = { FRESH_FIX: 'Live location', DEGRADED_FIX: 'Location (low accuracy)', STALE_FIX: 'Last location', NO_FIX: 'No location' };
@@ -296,12 +465,14 @@ function openViewer(p) {
   $('viewerImg').src = URL.createObjectURL(p.stamped);
   const r = p.record, a = r.assessment;
   $('viewerInfo').textContent = `${STATUS_TEXT[a.status] || a.status}${a.embedInPhoto ? '' : ' — no location on this photo'} · ${r.exifVerified ? 'details checked' : 'details NOT verified'}`;
-  $('viewerShare').onclick = () => share([p]);
+  $('viewerPhoto').onclick = () => share([p], false);
+  $('viewerDoc').onclick = () => share([p], true);
+  $('viewerDelete').onclick = async () => { if (await confirmDelete([p])) { $('viewer').hidden = true; renderGrid(); } };
 }
 
 function bind() {
   const cam = $('cam');
-  cam.addEventListener('click', () => { cameraOpen = true; launch = { wall: Date.now(), epoch }; });
+  cam.addEventListener('click', () => { stopCamera(); cameraOpen = true; launch = { wall: Date.now(), epoch }; });
   cam.addEventListener('change', async () => {
     const file = cam.files[0]; const returnMs = Date.now(); const l = launch;
     cameraOpen = false; cam.value = '';
@@ -316,6 +487,11 @@ function bind() {
       say(e.message || 'Photo NOT saved', true);
     } finally { $('busy').hidden = true; }
   });
+  $('shoot').onclick = shoot;
+  $('startCam').onclick = startCamera;
+  $('flip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
+  // iOS stops the page camera in the background; restart it when the app is back (also after the iPhone camera).
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); else setTimeout(startCamera, 600); });
   $('refresh').onclick = () => {
     if (!('geolocation' in navigator) || refreshing) return;
     refreshing = true; $('refresh').classList.add('spin');
@@ -332,7 +508,15 @@ function bind() {
     if (locError === 'denied') alert('Location is blocked for this app.\n\niPhone Settings › Privacy & Security › Location Services › Safari Websites › "While Using the App", and turn on Precise Location.\nThen open JNMC GEOTAG again.');
   };
   $('select').onclick = () => { selecting = !selecting; selected.clear(); renderGrid(); updateShareBar(); };
-  $('shareSel').onclick = async () => { const list = (await allPhotos()).filter((p) => selected.has(p.id)); share(list); };
+  const chosen = async () => (await allPhotos()).filter((p) => selected.has(p.id));
+  $('sharePhoto').onclick = async () => share(await chosen(), false);
+  $('shareDoc').onclick = async () => share(await chosen(), true);
+  $('deleteSel').onclick = async () => { if (await confirmDelete(await chosen())) { selecting = false; selected.clear(); renderGrid(); updateShareBar(); } };
+  $('infoBtn').onclick = openInfo;
+  $('infoClose').onclick = () => { $('info').hidden = true; };
+  $('info').onclick = (e) => { if (e.target === $('info')) $('info').hidden = true; };
+  $('infoChange').onclick = () => { $('info').hidden = true; openSetup(() => { say('Saved'); backup(); }, true); };
+  window.addEventListener('online', backup);
   $('viewerClose').onclick = () => { $('viewer').hidden = true; };
   $('installClose').onclick = () => { $('install').hidden = true; localStorage.setItem('installHint', 'no'); };
 }
@@ -341,9 +525,14 @@ async function main() {
   $('version').textContent = `JNMC GEOTAG web ${VERSION}`;
   bind();
   await loadMap('./campus_map.bin');
-  startLocation();
+  $('shoot').disabled = true;
+  deviceId();
+  const go = () => { startLocation(); startCamera(); };
+  if (getProfile()) go(); else openSetup(go);
   render(); setInterval(render, 1000);
+  await applyAutoDelete();
   renderGrid(); updateShareBar();
+  backup(); setInterval(backup, 5 * 60_000);
   navigator.storage?.persist?.();
   const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent) && localStorage.getItem('installHint') !== 'no') $('install').hidden = false;
@@ -365,5 +554,5 @@ async function main() {
 main();
 
 // For automated checks of the pipeline (no effect on normal use).
-export { processPhoto, onPosition, snapshotAt, assess };
+export { processPhoto, onPosition, snapshotAt, assess, shoot };
 export const debugState = () => ({ epoch, best, fixes: fixes.length });

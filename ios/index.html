@@ -29,32 +29,48 @@
 </div>
 
 <main>
-  <canvas id="preview" width="1080" height="1440" aria-label="Preview of the location card that goes on the photo"></canvas>
+  <div id="stage" class="stage">
+    <video id="live" playsinline muted autoplay></video>
+    <canvas id="preview" width="1080" height="1440" aria-label="Location card that goes on the photo"></canvas>
+    <div id="flash" class="flash" hidden></div>
+    <button id="startCam" class="start-cam" type="button" hidden>Tap to start the camera</button>
+    <div id="zooms" class="zooms" hidden></div>
+  </div>
   <p id="notice" class="notice" role="status" hidden></p>
 
   <div class="shutter-row">
-    <label class="shutter" aria-label="Take photo">
+    <label class="side" aria-label="Use the iPhone camera app">
       <input id="cam" type="file" accept="image/*" capture="environment">
-      <span class="ring"><span class="disc"></span></span>
+      <span class="side-ico">📷</span><span class="side-txt">iPhone camera</span>
     </label>
+    <button id="shoot" class="shutter" type="button" aria-label="Take photo"><span class="ring"><span class="disc"></span></span></button>
+    <button id="flip" class="side" type="button" aria-label="Switch front or back camera"><span class="side-ico">⟲</span><span class="side-txt">Flip</span></button>
   </div>
-  <p class="hint">Opens the iPhone camera. The location card is added after you tap <b>Use Photo</b>.</p>
+  <p id="hint" class="hint">Tap the white button to take the photo. <b>iPhone camera</b> opens the iPhone's own camera (0.5x, best quality).</p>
 
   <section class="photos">
     <div class="photos-head">
       <h2>Photos <span id="count"></span></h2>
-      <button id="select" class="link" type="button">Select</button>
+      <span><button id="select" class="link" type="button">Select</button><button id="infoBtn" class="info-btn" type="button" aria-label="App info and settings">ⓘ</button></span>
     </div>
     <p id="empty" class="empty">No photos yet.</p>
     <div id="grid" class="grid"></div>
-    <div id="sharebar" class="sharebar" hidden><button id="shareSel" class="primary" type="button" disabled>Select photos</button></div>
+    <div id="sharebar" class="sharebar" hidden>
+      <p id="selCount" class="sel-count">Tap photos to select them</p>
+      <div class="share-row">
+        <button id="shareDoc" class="share-doc" type="button" disabled>Full quality<br><small>as document</small></button>
+        <button id="sharePhoto" class="share-photo" type="button" disabled>Photo<br><small>normal size</small></button>
+        <button id="deleteSel" class="share-del" type="button" disabled aria-label="Delete selected photos">🗑<br><small>Delete</small></button>
+      </div>
+    </div>
   </section>
 
   <section class="help">
     <details>
       <summary>Help</summary>
       <ul>
-        <li><b>Share / save:</b> tap a photo, then <b>Share</b>. Choose <b>Save Image</b> (Photos), <b>WhatsApp</b>, or <b>Save to Files</b> (full quality, as a document).</li>
+        <li><b>Share:</b> tap <b>Select</b>, tick photos, then <b>Photo</b> (WhatsApp, Save Image to Photos…) or <b>Full quality</b> (sent as a document, not compressed).</li>
+        <li><b>WhatsApp document:</b> if WhatsApp still sends it as a photo, tap <b>Full quality</b> › <b>Save to Files</b>, then in WhatsApp tap <b>+</b> › <b>Document</b> and choose it.</li>
         <li><b>Location:</b> the card uses only a location found <i>before</i> the photo. In the OT, keep this app open from the corridor so the last location (up to 15 min) can be used. If there is none, the photo says <i>Location not available</i>.</li>
         <li><b>Location blocked?</b> Settings › Privacy &amp; Security › Location Services › Safari Websites › While Using the App, Precise Location on.</li>
         <li>Photos stay on this iPhone, inside this app, until you share them. Deleting the app (or clearing Safari data) deletes them, so share or save them first.</li>
@@ -68,11 +84,26 @@
 <div id="viewer" class="viewer" hidden>
   <div class="viewer-bar">
     <button id="viewerClose" class="link" type="button">Close</button>
-    <button id="viewerShare" class="primary" type="button">Share</button>
+    <button id="viewerDelete" class="link danger" type="button">Delete</button>
   </div>
   <img id="viewerImg" alt="Geotagged photo">
   <p id="viewerInfo" class="viewer-info"></p>
+  <div class="share-row viewer-share">
+    <button id="viewerDoc" class="share-doc" type="button">Full quality<br><small>as document</small></button>
+    <button id="viewerPhoto" class="share-photo" type="button">Photo<br><small>normal size</small></button>
+  </div>
 </div>
+<div id="info" class="sheet" hidden>
+  <div class="sheet-inner">
+    <div class="sheet-bar"><h2>App info</h2><button id="infoClose" class="link" type="button" aria-label="Close">✕</button></div>
+    <p class="app-ver" id="infoVersion"></p>
+    <div class="info-user"><p id="infoUser"></p><button id="infoChange" class="link" type="button">Change</button></div>
+    <h3>Auto-delete photos from this iPhone after</h3>
+    <div id="autoDel" class="chips"></div>
+    <p id="autoDelNote" class="muted small"></p>
+  </div>
+</div>
+<div id="setup" class="setup" hidden></div>
 <div id="busy" class="busy" hidden><div class="spinner"></div><p>Adding location card…</p></div>
 
 <script type="module" src="app.js"></script>

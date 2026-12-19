@@ -10,7 +10,7 @@ import { openSetup, getProfile, summary } from './setup.js';
 import { uploadPending, uploadEnabled, deviceId } from './upload.js';
 import { onCampus, CAMPUS_TITLE, CAMPUS_ADDRESS, loadMap, mapCovers, drawCard, dateTimeText, coordinatesText } from './card.js';
 
-const VERSION = '0.6.1';
+const VERSION = '0.6.2';
 const POLICY = { freshMs: 30_000, goodAccuracyM: 100, preferNewerAfterMs: 10_000, reuseMaxMs: 15 * 60_000, cameraMaxMs: 5 * 60_000 };
 const $ = (id) => document.getElementById(id);
 
@@ -350,10 +350,10 @@ let notice = null, refreshing = false, selecting = false;
 const selected = new Set();
 const fmtAge = (ms) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60000)} min`);
 
-function say(text, isError = false) {
+function say(text, isError = false, ms = 0) {
   notice = { text, isError, at: Date.now() };
   const n = $('notice'); n.textContent = text; n.className = isError ? 'notice error' : 'notice'; n.hidden = false;
-  clearTimeout(say.t); say.t = setTimeout(() => { n.hidden = true; }, isError ? 9000 : 5000);
+  clearTimeout(say.t); say.t = setTimeout(() => { n.hidden = true; }, ms || (isError ? 9000 : 5000));
 }
 
 function chipState() {
@@ -426,13 +426,19 @@ function updateShareBar() {
  * The bytes are the same stamped JPEG either way (same name, same EXIF).
  */
 async function share(photos, asDocument) {
-  const type = asDocument ? 'application/octet-stream' : 'image/jpeg';
-  const files = photos.map((p) => new File([p.stamped], p.name, { type, lastModified: p.captureWall }));
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') say('Could not open sharing: ' + e.message, true); }
-  } else {
-    for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
+  const make = (type) => photos.map((p) => new File([p.stamped], p.name, { type, lastModified: p.captureWall }));
+  let files = make('image/jpeg');
+  if (asDocument) {
+    // Safari often refuses plain "document" files; then share the same JPEG and explain the two taps.
+    const docs = make('application/octet-stream');
+    if (navigator.canShare?.({ files: docs })) files = docs;
+    else say('Full quality: in the menu tap "Save to Files". Then in WhatsApp tap + › Document › choose the photo.', false, 15000);
   }
+  if (!navigator.share) {
+    for (const f of files) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); }
+    return;
+  }
+  try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') say('Could not open sharing: ' + e.message, true); }
 }
 
 async function confirmDelete(list) {

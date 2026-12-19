@@ -9,55 +9,65 @@
 <style>
   :root { --brand: #0B6E69; }
   body { margin: 0; font: 17px/1.5 -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif; color: #1b1b1b; background: #f4f6f6; }
-  main { max-width: 560px; margin: 0 auto; padding: 28px 18px 40px; }
-  header { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
-  header img { width: 64px; height: 64px; border-radius: 16px; }
-  h1 { margin: 0; font-size: 26px; }
-  header p { margin: 2px 0 0; color: #555; }
-  section { background: #fff; border-radius: 16px; padding: 18px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-  h2 { margin: 0 0 10px; font-size: 20px; }
-  ol { margin: 0; padding-left: 22px; }
-  li { margin-bottom: 8px; }
-  .btn { display: block; text-align: center; background: var(--brand); color: #fff; text-decoration: none; font-weight: 700; border-radius: 12px; padding: 14px; margin: 6px 0 12px; }
-  small, .muted { color: #666; }
-  code, #apkInfo { word-break: break-all; }
+  main { max-width: 520px; margin: 0 auto; padding: 28px 16px 40px; text-align: center; }
+  header img { width: 72px; height: 72px; border-radius: 18px; }
+  h1 { margin: 8px 0 2px; font-size: 28px; }
+  header p { margin: 0 0 22px; color: #555; }
+  section { background: #fff; border-radius: 18px; padding: 20px 18px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  h2 { margin: 0 0 12px; font-size: 22px; }
+  .btn { display: inline-block; white-space: nowrap; background: var(--brand); color: #fff; text-decoration: none; font-weight: 700;
+         font-size: 18px; border-radius: 14px; padding: 14px 26px; }
+  .ver { color: #666; font-size: 15px; margin: 8px 0 14px; min-height: 1.5em; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { background: #eef5f4; border-radius: 12px; padding: 10px 12px; }
+  .steps li + li::before { content: "↓"; display: block; color: var(--brand); font-size: 22px; font-weight: 700; line-height: 1; margin: -4px 0 6px; }
+  .steps li + li { background: none; padding-top: 0; }
+  .steps li + li span { display: block; background: #eef5f4; border-radius: 12px; padding: 10px 12px; }
+  footer { color: #555; font-size: 15px; margin-top: 20px; }
+  footer small { display: block; color: #888; margin-top: 6px; font-size: 12px; }
 </style>
 </head>
 <body>
 <main>
   <header>
     <img src="ios/icon.svg" alt="">
-    <div><h1>JNMC GEOTAG</h1><p>Geotag camera for JN Medical College &amp; Hospital staff</p></div>
+    <h1>JNMC GEOTAG</h1>
+    <p>Geotag camera for JN Medical College &amp; Hospital</p>
   </header>
 
   <section>
     <h2>Android</h2>
-    <a class="btn" id="apk" href="android/">Download the Android app</a>
-    <ol>
-      <li>Open the downloaded file. If asked, allow installing from this browser.</li>
-      <li>Later updates come inside the app (it checks by itself; also Photos › ⓘ › <b>Check for updates</b>).</li>
+    <a class="btn" id="apk" href="android/">⬇ Download Android app</a>
+    <div class="ver" id="ver"></div>
+    <ol class="steps">
+      <li>Open the downloaded file</li>
+      <li><span>Allow installing from this browser</span></li>
+      <li><span>Tap <b>Install</b></span></li>
     </ol>
-    <p class="muted" id="apkInfo"></p>
   </section>
 
   <section>
     <h2>iPhone</h2>
-    <a class="btn" href="ios/">Open the iPhone app</a>
-    <ol>
-      <li>Open this page in <b>Safari</b>.</li>
-      <li>Tap <b>Open the iPhone app</b>, then the <b>Share</b> button ⬆︎ and <b>Add to Home Screen</b>.</li>
-      <li>Open <b>JNMC GEOTAG</b> from the new icon. Allow <b>Location</b> (Precise) and <b>Camera</b>.</li>
-      <li>Open it once with internet; after that it works offline.</li>
+    <a class="btn" href="ios/">Open iPhone app</a>
+    <div class="ver"></div>
+    <ol class="steps">
+      <li>Open this page in <b>Safari</b></li>
+      <li><span>Tap <b>Open iPhone app</b></span></li>
+      <li><span>Tap <b>Share</b> ⬆︎</span></li>
+      <li><span>Tap <b>Add to Home Screen</b></span></li>
+      <li><span>Open <b>JNMC GEOTAG</b> from the home screen and allow <b>Location</b> and <b>Camera</b></span></li>
     </ol>
   </section>
 
-  <p><small>No ads, no sign-in. Photos stay on the phone until staff share them. This app is not an official NHA, SACHIS or PM-JAY app. Map data © OpenStreetMap contributors.</small></p>
+  <footer>
+    An app only for JN Medical College &amp; Hospital, AMU, Aligarh, for taking geotag photos of Ayushman patients.
+    <small>Map data © OpenStreetMap contributors</small>
+  </footer>
 </main>
 <script>
 fetch('android/update.json', { cache: 'no-store' }).then((r) => r.json()).then((u) => {
   document.getElementById('apk').href = 'android/' + u.apk.split('/').pop();
-  document.getElementById('apk').textContent = 'Download the Android app (' + u.versionName + ', ' + Math.round(u.size / 1048576) + ' MB)';
-  document.getElementById('apkInfo').textContent = 'SHA-256: ' + u.sha256;
+  document.getElementById('ver').textContent = 'Version ' + u.versionName + ' · ' + Math.round(u.size / 1048576) + ' MB';
 }).catch(() => {});
 </script>
 </body>

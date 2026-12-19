@@ -1,9 +1,9 @@
 {
-  "versionCode": 8,
-  "versionName": "0.5.1",
-  "apk": "JNMC-GEOTAG-0.5.1.apk",
-  "sha256": "4333bda260ecd3c2dd3643a703c23e840287623e4b390eaecc155c2785ffd17a",
-  "size": 19180611,
-  "notes": "New web address jnmcgeotag.github.io for updates. Campus name JN Medical College & Hospital; WhatsApp documents as .jpg; automatic and manual app updates.",
+  "versionCode": 9,
+  "versionName": "0.6.0",
+  "apk": "JNMC-GEOTAG-0.6.0.apk",
+  "sha256": "6573f945825f9e181894ca039409ba0d0627d54ba38b6fa96c1e0e3aace37377",
+  "size": 19759656,
+  "notes": "Improvements and fixes.",
   "published": "2026-12-19"
 }

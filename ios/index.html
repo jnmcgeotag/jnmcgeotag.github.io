@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JNMC GEOTAG</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="JNMC GEOTAG">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top">
+  <button id="chip" class="chip searching" type="button"><span class="dot"></span><span id="chipText">Searching location…</span></button>
+  <button id="refresh" class="round" type="button" aria-label="Refresh location">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+  </button>
+</header>
+<button id="update" class="update" type="button" hidden>New version ready · Tap to update</button>
+<div id="install" class="install" hidden>
+  <p><b>Add to Home Screen:</b> tap <span class="share-ico" aria-label="Share">⬆︎</span> Share below, then <b>Add to Home Screen</b>. Open JNMC GEOTAG from the icon.</p>
+  <button id="installClose" type="button" aria-label="Close">✕</button>
+</div>
+
+<main>
+  <canvas id="preview" width="1080" height="1440" aria-label="Preview of the location card that goes on the photo"></canvas>
+  <p id="notice" class="notice" role="status" hidden></p>
+
+  <div class="shutter-row">
+    <label class="shutter" aria-label="Take photo">
+      <input id="cam" type="file" accept="image/*" capture="environment">
+      <span class="ring"><span class="disc"></span></span>
+    </label>
+  </div>
+  <p class="hint">Opens the iPhone camera. The location card is added after you tap <b>Use Photo</b>.</p>
+
+  <section class="photos">
+    <div class="photos-head">
+      <h2>Photos <span id="count"></span></h2>
+      <button id="select" class="link" type="button">Select</button>
+    </div>
+    <p id="empty" class="empty">No photos yet.</p>
+    <div id="grid" class="grid"></div>
+    <div id="sharebar" class="sharebar" hidden><button id="shareSel" class="primary" type="button" disabled>Select photos</button></div>
+  </section>
+
+  <section class="help">
+    <details>
+      <summary>Help</summary>
+      <ul>
+        <li><b>Share / save:</b> tap a photo, then <b>Share</b>. Choose <b>Save Image</b> (Photos), <b>WhatsApp</b>, or <b>Save to Files</b> (full quality, as a document).</li>
+        <li><b>Location:</b> the card uses only a location found <i>before</i> the photo. In the OT, keep this app open from the corridor so the last location (up to 15 min) can be used. If there is none, the photo says <i>Location not available</i>.</li>
+        <li><b>Location blocked?</b> Settings › Privacy &amp; Security › Location Services › Safari Websites › While Using the App, Precise Location on.</li>
+        <li>Photos stay on this iPhone, inside this app, until you share them. Deleting the app (or clearing Safari data) deletes them, so share or save them first.</li>
+        <li>Map data © OpenStreetMap contributors.</li>
+      </ul>
+      <p id="version" class="version"></p>
+    </details>
+  </section>
+</main>
+
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-bar">
+    <button id="viewerClose" class="link" type="button">Close</button>
+    <button id="viewerShare" class="primary" type="button">Share</button>
+  </div>
+  <img id="viewerImg" alt="Geotagged photo">
+  <p id="viewerInfo" class="viewer-info"></p>
+</div>
+<div id="busy" class="busy" hidden><div class="spinner"></div><p>Adding location card…</p></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

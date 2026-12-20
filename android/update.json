@@ -1,9 +1,9 @@
 {
-  "versionCode": 14,
-  "versionName": "0.6.5",
-  "apk": "JNMC-GEOTAG-0.6.5.apk",
-  "sha256": "7be08104be505185dbdba4b25779e81de06c9e28e9556c0e85bc8d50206af205",
-  "size": 19939880,
-  "notes": "Improvements and fixes.",
+  "versionCode": 15,
+  "versionName": "0.6.6",
+  "apk": "JNMC-GEOTAG-0.6.6.apk",
+  "sha256": "135613d875cc00a047e63796f8722dde60b7dfa139ef19fc847d75e03259d9d5",
+  "size": 19989032,
+  "notes": "New Profile screen: view and edit your details, add a remark. Camera fix for some phones.",
   "published": "2026-12-20"
 }

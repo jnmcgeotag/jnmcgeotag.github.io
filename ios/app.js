@@ -6,12 +6,13 @@
 //  - truthful EXIF, no GPS tags at all when there is no usable fix; the unstamped original is kept.
 // Photos stay on the phone (IndexedDB) until staff share or save them. No analytics, no accounts.
 import { readExif, exifTimeToMs, exifLocal, buildExif, insertExif } from './exif.js';
-import { openSetup, getProfile, summary } from './setup.js';
+import { openSetup, getProfile, ATTENDANT } from './setup.js';
+import { openProfile, paintAvatar } from './profile.js';
 import { uploadPending, uploadEnabled, deviceId, saveReport, sendReports } from './upload.js';
 import { lensTest } from './lens.js';
 import { onCampus, CAMPUS_TITLE, CAMPUS_ADDRESS, loadMap, mapCovers, drawCard, dateTimeText, coordinatesText } from './card.js';
 
-const VERSION = '0.6.3';
+const VERSION = '0.6.4';
 const POLICY = { freshMs: 30_000, goodAccuracyM: 100, preferNewerAfterMs: 10_000, reuseMaxMs: 15 * 60_000, cameraMaxMs: 5 * 60_000 };
 const $ = (id) => document.getElementById(id);
 
@@ -481,7 +482,9 @@ function openInfo() {
   $('info').hidden = false;
   $('infoVersion').textContent = `JNMC GEOTAG ${VERSION} (iPhone)`;
   const p = getProfile();
-  $('infoUser').textContent = p ? `Phone user: ${summary(p)}` : 'Phone user: not set';
+  paintAvatar($('infoAvatar'));
+  $('infoName').textContent = p ? p.name : 'Phone user not set';
+  $('infoUser').textContent = !p ? 'Tap to set up' : p.type === ATTENDANT ? `Patient attendant · ${p.patientName}` : [p.designation || p.role, p.department].filter(Boolean).join(' · ');
   const box = $('autoDel'); box.innerHTML = '';
   for (const d of AUTO_DELETE_CHOICES) {
     const b = document.createElement('button'); b.type = 'button';
@@ -621,7 +624,10 @@ function bind() {
   $('sendReport').onclick = sendLensReport;
   $('infoClose').onclick = () => { $('info').hidden = true; };
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').hidden = true; };
-  $('infoChange').onclick = () => { $('info').hidden = true; openSetup(() => { say('Saved'); backup(); }, true); };
+  // Profile (0.6.4 web): the round picture in the top bar, or the card in App info.
+  const profileChanged = () => { paintAvatar($('avatar')); if (!$('info').hidden) openInfo(); backup(); };
+  $('avatar').onclick = () => openProfile(profileChanged);
+  $('infoProfile').onclick = () => openProfile(profileChanged);
   window.addEventListener('online', backup);
   $('viewerClose').onclick = () => { $('viewer').hidden = true; };
   $('installClose').onclick = () => { $('install').hidden = true; localStorage.setItem('installHint', 'no'); };
@@ -633,7 +639,7 @@ async function main() {
   await loadMap('./campus_map.bin');
   $('shoot').disabled = true;
   deviceId();
-  const go = () => { startLocation(); startCamera(); };
+  const go = () => { paintAvatar($('avatar')); startLocation(); startCamera(); };
   if (getProfile()) go(); else openSetup(go);
   render(); setInterval(render, 1000);
   await applyAutoDelete();

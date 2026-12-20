@@ -111,7 +111,7 @@ async function askHelper(p, bytes, md5hex, profile) {
     origin: location.origin,
     userType: s.type || '', staffName: s.name || '', mobile: s.mobile || '', staffRole: s.type === 'Patient attendant' ? s.type : s.role || '',
     designation: s.designation || '', staffDept: s.department || '', patientName: s.patientName || '', listed: !!s.listed,
-    mobile2: s.mobile2 || '', treatingDoctor: s.treatingDoctor || '', ward: s.ward || '', uhid: s.uhid || '',
+    mobile2: s.mobile2 || '', treatingDoctor: s.treatingDoctor || '', ward: s.ward || '', uhid: s.uhid || '', remark: s.remark || '',
   };
   // text/plain keeps this a "simple" request (no CORS preflight), which Apps Script needs.
   const r = await fetch(UPLOAD.url, { method: 'POST', body: JSON.stringify(req), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store' });

@@ -9,6 +9,8 @@ const DEPARTMENTS = DEPARTMENT_GROUPS.flatMap((g) => g[1]);
 const KEY = 'profile';
 
 const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+/** Optional remark (0.6.4 web, same as Android 0.6.6): one paragraph, at most 200 characters. */
+export const cleanRemark = (s) => clean(s).slice(0, 200);
 const valid = (s) => clean(s).length >= 2;
 /** Indian mobile as 10 digits (accepts +91, 91 or 0 in front and spaces), or null. */
 export function normalizeMobile(input) {
@@ -35,10 +37,10 @@ export function summary(s) {
   const phones = [s.mobile, s.mobile2].filter(Boolean).join(' / ');
   if (s.type === ATTENDANT) {
     return [`${ATTENDANT}: ${s.name}`, phones, `patient: ${s.patientName}`, s.treatingDoctor && `doctor: ${s.treatingDoctor}`,
-      s.ward && `ward/bed: ${s.ward}`, s.uhid && `UHID: ${s.uhid}`].filter(Boolean).join(', ');
+      s.ward && `ward/bed: ${s.ward}`, s.uhid && `UHID: ${s.uhid}`, s.remark && `remark: ${s.remark}`].filter(Boolean).join(', ');
   }
   return [s.name, s.designation ? `${s.role} (${s.designation})` : s.role, s.department,
-    phones || (s.listed ? 'mobile on staff list' : '')].filter(Boolean).join(', ');
+    phones || (s.listed ? 'mobile on staff list' : ''), s.remark && `remark: ${s.remark}`].filter(Boolean).join(', ');
 }
 
 export function getProfile() {
@@ -64,7 +66,7 @@ export function openSetup(onDone, canClose = false) {
     type: old.type || '', name: old.name || '', mobile: old.mobile || '', mobile2: old.mobile2 || '',
     role: old.role || '', designation: old.designation || '', department: old.department || '',
     patientName: old.patientName || '', treatingDoctor: old.treatingDoctor || '', ward: old.ward || '', uhid: old.uhid || '',
-    listed: !!old.listed,
+    listed: !!old.listed, remark: old.remark || '',
   };
   let showMobile2 = !!s.mobile2, ownNumber = s.listed && !!s.mobile;
   const root = document.getElementById('setup');
@@ -89,7 +91,8 @@ export function openSetup(onDone, canClose = false) {
 
     const body = [
       h('div', { class: 'setup-head' }, h('img', { src: 'icon-180.png', alt: '', width: 56, height: 56 }),
-        h('h1', {}, 'JNMC GEOTAG'), h('p', { class: 'muted' }, 'One-time setup. This goes only to the hospital, never on the photos.')),
+        h('h1', {}, canClose ? 'Edit your details' : 'JNMC GEOTAG'),
+        h('p', { class: 'muted' }, canClose ? 'Change anything below, then tap Save changes.' : 'One-time setup. This goes only to the hospital, never on the photos.')),
       h('h2', { class: 'iam' }, 'I am'),
       h('div', { class: 'types' }, [[STAFF, ICON_STAFF], [ATTENDANT, ICON_FAMILY]].map(([t, ico]) => {
         const b = h('button', { type: 'button', class: 'type-card' + (s.type === t ? ' on' : ''), 'aria-pressed': String(s.type === t),
@@ -128,14 +131,21 @@ export function openSetup(onDone, canClose = false) {
         text('Treating doctor (optional)', 'treatingDoctor'), text('Ward / bed number (optional)', 'ward'), text('UHID (optional)', 'uhid'));
     }
 
-    const start = h('button', { type: 'button', class: 'start', id: 'setupStart', onclick: finish }, 'Start');
+    if (s.type) {
+      const area = h('textarea', { maxlength: 200, rows: 3, placeholder: s.type === ATTENDANT ? 'e.g. patient moved to Ward 7, Bed 3' : 'Anything the hospital should know',
+        oninput: (e) => { s.remark = e.target.value; count.textContent = `${s.remark.length}/200`; } });
+      area.value = s.remark;
+      const count = h('span', { class: 'count' }, `${s.remark.length}/200`);
+      body.push(h('label', { class: 'field' }, h('span', {}, 'Remark (optional)'), area, count));
+    }
+    const start = h('button', { type: 'button', class: 'start', id: 'setupStart', onclick: finish }, canClose ? 'Save changes' : 'Start');
     body.push(start, canClose ? h('button', { type: 'button', class: 'link-btn', onclick: close }, 'Cancel') : null);
     root.replaceChildren(h('div', { class: 'setup-inner' }, body));
     refreshStart();
   }
 
   function result() {
-    const r = { ...s, name: clean(s.name), patientName: clean(s.patientName), treatingDoctor: clean(s.treatingDoctor), ward: clean(s.ward), uhid: clean(s.uhid) };
+    const r = { ...s, name: clean(s.name), patientName: clean(s.patientName), treatingDoctor: clean(s.treatingDoctor), ward: clean(s.ward), uhid: clean(s.uhid), remark: cleanRemark(s.remark) };
     const listed = r.listed ? PEOPLE.find((p) => p.name === r.name) : null;
     r.mobile = r.listed && !ownNumber ? '' : normalizeMobile(r.mobile) ?? r.mobile;
     r.mobile2 = showMobile2 && r.mobile2 ? normalizeMobile(r.mobile2) ?? r.mobile2 : '';

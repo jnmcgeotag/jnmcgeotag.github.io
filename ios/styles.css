@@ -124,3 +124,4 @@ body.no-scroll { overflow: hidden; }
 .spinner { width: 44px; height: 44px; border-radius: 50%; border: 4px solid #555; border-top-color: #fff; animation: spin 0.9s linear infinite; }
 [hidden] { display: none !important; }
 @media (min-width: 700px) { main, .top { max-width: 560px; margin: 0 auto; } }
+.lens-result { white-space: pre-wrap; font: 12px/1.45 ui-monospace, Menlo, monospace; background: #12181a; color: #dfe; border-radius: 10px; padding: 10px; margin: 10px 0 0; max-height: 40vh; overflow: auto; }

@@ -7,10 +7,11 @@
 // Photos stay on the phone (IndexedDB) until staff share or save them. No analytics, no accounts.
 import { readExif, exifTimeToMs, exifLocal, buildExif, insertExif } from './exif.js';
 import { openSetup, getProfile, summary } from './setup.js';
-import { uploadPending, uploadEnabled, deviceId } from './upload.js';
+import { uploadPending, uploadEnabled, deviceId, saveReport, sendReports } from './upload.js';
+import { lensTest } from './lens.js';
 import { onCampus, CAMPUS_TITLE, CAMPUS_ADDRESS, loadMap, mapCovers, drawCard, dateTimeText, coordinatesText } from './card.js';
 
-const VERSION = '0.6.2';
+const VERSION = '0.6.3';
 const POLICY = { freshMs: 30_000, goodAccuracyM: 100, preferNewerAfterMs: 10_000, reuseMaxMs: 15 * 60_000, cameraMaxMs: 5 * 60_000 };
 const $ = (id) => document.getElementById(id);
 
@@ -137,7 +138,10 @@ const storedPhotos = async () => ((await tx('readonly', (s) => s.getAll())) || [
 /** Photos shown in the app (deleted ones may wait hidden until their Drive backup is done). */
 const allPhotos = async () => (await storedPhotos()).filter((p) => !p.deleted);
 const uploadStore = { all: async () => (await storedPhotos()).reverse(), put: savePhoto, remove: removePhoto };
-const backup = () => (getProfile() ? uploadPending(uploadStore, getProfile).catch(() => {}) : null); // after setup, so the hospital sees who sent it
+const backup = () => {
+  sendReports().catch(() => {}); // waiting camera reports (phone and camera facts only)
+  return getProfile() ? uploadPending(uploadStore, getProfile).catch(() => {}) : null; // after setup, so the hospital sees who sent it
+};
 
 /** Delete from this app. Never touches the Drive copy; a photo not yet backed up stays hidden until it is. */
 async function deletePhotos(list) {
@@ -282,6 +286,29 @@ function stopCamera() {
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
 }
+
+/**
+ * Brings the live camera back after the iPhone camera, the app switcher or a lens test (owner report 20 Dec 2026:
+ * the screen stayed black after "iPhone camera" until the page was reloaded). iOS does not always send
+ * "visibilitychange" when its camera sheet closes, and a camera started too early can stay black, so this checks
+ * every second and restarts a missing, ended or frozen camera. After 4 failed restarts it waits for a tap.
+ */
+let camRetries = 0, camBadTicks = 0, lensTesting = false;
+function cameraLooksDead() {
+  if (!stream) return true;
+  const t = stream.getVideoTracks()[0], v = $('live');
+  return !t || t.readyState === 'ended' || t.muted || !v.videoWidth || v.paused;
+}
+function cameraWatchdog() {
+  if (document.hidden || !$('setup').hidden || cameraOpen || camStarting || lensTesting || !$('startCam').hidden) { camBadTicks = 0; return; }
+  if (!cameraLooksDead()) { camBadTicks = 0; camRetries = 0; return; }
+  if (++camBadTicks < 2) return; // give a just-started camera a moment
+  camBadTicks = 0;
+  if (camRetries >= 4) { cameraUnavailable('Camera stopped. Tap "Tap to start the camera".'); camRetries = 0; return; }
+  camRetries++;
+  startCamera();
+}
+function cameraBackSoon() { camBadTicks = 0; setTimeout(cameraWatchdog, 700); }
 
 function cameraUnavailable(msg) {
   $('startCam').hidden = false; $('shoot').disabled = true; $('zooms').hidden = true;
@@ -465,6 +492,66 @@ function openInfo() {
   $('autoDelNote').textContent = autoDays() ? `Photos taken more than ${autoDays()} days ago are removed from this app when it opens.` : 'Photos stay in this app until you delete them.';
 }
 
+// ---------- Photos › ⓘ: check for updates, lens test, send to developer ----------
+let swReg = null, lastLensText = null, updating = false;
+
+function waitInstalled(w) {
+  return new Promise((resolve) => {
+    if (w.state === 'installed' || w.state === 'activated') return resolve(true);
+    const t = setTimeout(() => resolve(false), 60_000);
+    w.addEventListener('statechange', () => {
+      if (w.state === 'installed' || w.state === 'activated') { clearTimeout(t); resolve(true); }
+      if (w.state === 'redundant') { clearTimeout(t); resolve(false); }
+    });
+  });
+}
+
+async function checkUpdate() {
+  const note = $('updateNote');
+  if (updating) return;
+  if (!swReg) { note.textContent = 'Updates need the app opened from the Home Screen in Safari.'; return; }
+  if (!navigator.onLine) { note.textContent = 'No internet. Try again when the phone is online.'; return; }
+  updating = true; note.textContent = 'Checking…';
+  try {
+    await swReg.update();
+    const w = swReg.installing || swReg.waiting;
+    if (!w) { note.textContent = `You have the latest version (${VERSION}).`; return; }
+    note.textContent = 'Downloading the new version…';
+    if (!(await waitInstalled(w))) { note.textContent = 'Could not download the new version. Try again.'; return; }
+    note.textContent = 'Updating…';
+    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+    (swReg.waiting || w).postMessage('skipWaiting');
+    setTimeout(() => location.reload(), 4000); // if the browser does not report the switch
+  } catch {
+    note.textContent = 'Could not check for updates. Try again.';
+  } finally { updating = false; }
+}
+
+async function runLensTest() {
+  if (lensTesting) return;
+  const btn = $('lensTest'), out = $('lensResult');
+  lensTesting = true; btn.disabled = true; btn.textContent = 'Testing… (about 20 s)';
+  $('sendReport').hidden = true; out.hidden = true;
+  stopCamera(); // the test opens each camera itself
+  let text;
+  try { text = await lensTest(`web-${VERSION}`); } catch (e) { text = `Lens test failed: ${e?.name || ''} ${(e?.message || '').slice(0, 80)}`; }
+  lensTesting = false; btn.disabled = false; btn.textContent = 'Test cameras again';
+  lastLensText = text;
+  out.textContent = text; out.hidden = false;
+  $('sendReport').hidden = !uploadEnabled();
+  $('reportNote').textContent = 'Sends only phone and camera facts (no photos, names or numbers).';
+  startCamera();
+}
+
+async function sendLensReport() {
+  if (!lastLensText) return;
+  saveReport('manual', lastLensText, `web-${VERSION}`);
+  $('sendReport').hidden = true;
+  $('reportNote').textContent = 'Sending…';
+  const sent = await sendReports().catch(() => false);
+  $('reportNote').textContent = sent ? 'Sent to the developer ✓' : 'Saved. It will be sent when the phone is online.';
+}
+
 const STATUS_TEXT = { FRESH_FIX: 'Live location', DEGRADED_FIX: 'Location (low accuracy)', STALE_FIX: 'Last location', NO_FIX: 'No location' };
 function openViewer(p) {
   const v = $('viewer'); v.hidden = false;
@@ -481,7 +568,7 @@ function bind() {
   cam.addEventListener('click', () => { stopCamera(); cameraOpen = true; launch = { wall: Date.now(), epoch }; });
   cam.addEventListener('change', async () => {
     const file = cam.files[0]; const returnMs = Date.now(); const l = launch;
-    cameraOpen = false; cam.value = '';
+    cameraOpen = false; cam.value = ''; cameraBackSoon();
     if (!file || !l) return;
     $('busy').hidden = false;
     try {
@@ -498,6 +585,16 @@ function bind() {
   $('flip').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startCamera(); };
   // iOS stops the page camera in the background; restart it when the app is back (also after the iPhone camera).
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopCamera(); else setTimeout(startCamera, 600); });
+  // The iPhone camera sheet closed without a photo ("Cancel"), or the page got focus back without a
+  // visibilitychange: the live camera comes back (see cameraWatchdog).
+  cam.addEventListener('cancel', () => { cameraOpen = false; cameraBackSoon(); });
+  const back = () => {
+    if (cameraOpen) setTimeout(() => { if (cameraOpen && !cam.files.length) cameraOpen = false; cameraBackSoon(); }, 1500);
+    else cameraBackSoon();
+  };
+  window.addEventListener('focus', back);
+  window.addEventListener('pageshow', back);
+  setInterval(cameraWatchdog, 1000);
   $('refresh').onclick = () => {
     if (!('geolocation' in navigator) || refreshing) return;
     refreshing = true; $('refresh').classList.add('spin');
@@ -519,6 +616,9 @@ function bind() {
   $('shareDoc').onclick = async () => share(await chosen(), true);
   $('deleteSel').onclick = async () => { if (await confirmDelete(await chosen())) { selecting = false; selected.clear(); renderGrid(); updateShareBar(); } };
   $('infoBtn').onclick = openInfo;
+  $('checkUpdate').onclick = checkUpdate;
+  $('lensTest').onclick = runLensTest;
+  $('sendReport').onclick = sendLensReport;
   $('infoClose').onclick = () => { $('info').hidden = true; };
   $('info').onclick = (e) => { if (e.target === $('info')) $('info').hidden = true; };
   $('infoChange').onclick = () => { $('info').hidden = true; openSetup(() => { say('Saved'); backup(); }, true); };
@@ -546,6 +646,7 @@ async function main() {
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading && $('update').hidden === false) { reloading = true; location.reload(); } });
     const reg = await navigator.serviceWorker.register('./sw.js').catch(() => null);
+    swReg = reg;
     setInterval(() => reg?.update().catch(() => {}), 60 * 60_000);
     reg?.addEventListener('updatefound', () => {
       const w = reg.installing;

@@ -47,6 +47,41 @@ export function md5(bytes) {
   return [a0, b0, c0, d0].map((v) => [0, 8, 16, 24].map((sh) => ((v >>> sh) & 255).toString(16).padStart(2, '0')).join('')).join('');
 }
 
+// ---------- camera reports (lens test text only; same "Camera reports" tab as Android) ----------
+const REPORTS_KEY = 'camera_reports';
+const waitingReports = () => { try { return JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]'); } catch { return []; } };
+
+/** Keeps the report on this phone until it is sent (at most 10 waiting). */
+export function saveReport(kind, text, appVersion) {
+  const list = waitingReports();
+  list.push({ kind, text: String(text).slice(0, 8000), at: Date.now(), appVersion });
+  localStorage.setItem(REPORTS_KEY, JSON.stringify(list.slice(-10)));
+}
+
+/** Sends waiting reports; returns true when none is left waiting. */
+export async function sendReports() {
+  if (!uploadEnabled() || !navigator.onLine) return false;
+  let list = waitingReports();
+  while (list.length) {
+    const r = list[0];
+    let reply;
+    try {
+      const res = await fetch(UPLOAD.url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, redirect: 'follow', cache: 'no-store',
+        body: JSON.stringify({ action: 'report', client: 'web', deviceId: deviceId(), model: 'iPhone (web app)', appVersion: r.appVersion, kind: r.kind, text: r.text, at: r.at }),
+      });
+      reply = await res.json();
+    } catch (e) { log(`camera report waiting: ${e.message || e}`); return false; }
+    // A helper older than v10 refuses iPhone reports ("bad_request"): keep them up to 7 days for the new helper.
+    const tooOld = Date.now() - (r.at || 0) > 7 * 24 * 60 * 60_000;
+    if (reply.ok || (reply.error === 'bad_request' && tooOld)) {
+      log(`camera report ${reply.ok ? 'sent' : 'refused: bad_request'}`);
+      list = waitingReports().slice(1); localStorage.setItem(REPORTS_KEY, JSON.stringify(list));
+    } else { log(`camera report waiting: ${reply.error}`); return false; }
+  }
+  return true;
+}
+
 // ---------- queue ----------
 let running = false;
 
